@@ -969,6 +969,12 @@
   // 毎朝の集計の weekly.channels[].series（発信ごとの4週分）を、SharePoint の「数字の記録」に1週1行で貯める。
   // 鍵（RecordKey）は「週の初め|事業|発信|数字の名前」。同じ鍵があれば値が変わったときだけ直す。取れなかった週（null）は行を作らない
   var METRIC_LIST = "数字の記録";
+  // 事業の書き方は、どの表も「家電の卸販売／Amazon販売／LILOCLE運営／業務改善・DX支援／社内・共通」にそろえる（2026-11-30 代表の指定）。
+  // 毎朝の集計の biz（busilabo／lilocle）は表に入れるときに直し、読むときは画面のために biz に戻す。RecordKey・MetricCode の英字はそのまま
+  var BIZ_NAME = { busilabo: "業務改善・DX支援", lilocle: "LILOCLE運営" };
+  var BIZ_CODE = { "業務改善・DX支援": "busilabo", "LILOCLE運営": "lilocle" };
+  function bizName(b) { return BIZ_NAME[b] || b || ""; }
+  function bizCode(b) { return BIZ_CODE[b] || b || ""; }
   var METRIC_OF = { ig: "reach", fb: "views", mail: "site_visits", yomimono: "views", feature: "views", column: "views", site: "sessions", sales: "sales" };
   var METRIC_SOURCE = { ig: "Windsor.ai（Instagram）", fb: "Windsor.ai（Facebook）", column: "GA4（ビジラボ分析）", site: "GA4（ビジラボ分析）", mail: "Shopify", yomimono: "Shopify", feature: "Shopify", sales: "Shopify" };
   var metricListId = null;
@@ -991,7 +997,7 @@
       c.series.forEach(function (p) {
         if (!p || !/^\d{4}-\d{2}-\d{2}$/.test(p.from || "") || typeof p.value !== "number" || !isFinite(p.value)) return;
         var mc = c.biz + "_" + c.id + "_" + code;
-        rows.push({ RecordKey: p.from + "|" + c.biz + "|" + c.id + "|" + mc, Title: (c.label || c.id) + " " + p.from, WeekStart: p.from, Business: c.biz, Channel: c.id, MetricCode: mc, Value: p.value, Source: METRIC_SOURCE[c.id] || "", MeasuredAt: stamp && !isNaN(new Date(stamp).getTime()) ? new Date(stamp).toISOString() : new Date().toISOString() });
+        rows.push({ RecordKey: p.from + "|" + c.biz + "|" + c.id + "|" + mc, Title: (c.label || c.id) + " " + p.from, WeekStart: p.from, Business: bizName(c.biz), Channel: c.id, MetricCode: mc, Value: p.value, Source: METRIC_SOURCE[c.id] || "", MeasuredAt: stamp && !isNaN(new Date(stamp).getTime()) ? new Date(stamp).toISOString() : new Date().toISOString() });
       });
     });
     if (!rows.length) return;
@@ -1027,7 +1033,7 @@
     var measured = d.generatedAt && !isNaN(new Date(d.generatedAt).getTime()) ? new Date(d.generatedAt).toISOString() : new Date().toISOString();
     var rows = posts.filter(function (p) { return p && p.biz && p.channel && /^\d{4}-\d{2}-\d{2}/.test(p.date || "") && (p.id || p.link); }).map(function (p) {
       var row = { RecordKey: p.biz + "|" + p.channel + "|" + String(p.id || p.link).slice(0, 200), Title: String(p.title || "（題なし）").slice(0, 120), PostDate: String(p.date).slice(0, 10),
-        Business: p.biz, Channel: p.channel, PostType: p.type || "", Theme: p.theme || "", Link: /^https:\/\//.test(p.link || "") ? p.link : "", MeasuredAt: measured };
+        Business: bizName(p.biz), Channel: p.channel, PostType: p.type || "", Theme: p.theme || "", Link: /^https:\/\//.test(p.link || "") ? p.link : "", MeasuredAt: measured };
       var m = p.metrics || {};
       Object.keys(POST_NUM).forEach(function (k) { if (typeof m[k] === "number" && isFinite(m[k])) row[POST_NUM[k]] = m[k]; });
       return row;
@@ -1077,6 +1083,9 @@
       g.posts = (await readAll(postListId, "Title,PostDate,Business,Channel,PostType,Theme,Link,Reach,Views,Likes,Saves,Shares,Comments,Clicks,Experiment,Deleted", 20)).filter(function (p) { return (p.PostDate || "") >= since; });
     }
     if (testListId) g.tests = await readAll(testListId, "Title,Business,Channel,StartDate,EndDate,Change,Measure,Result,Status,Deleted");
+    // 画面（index.html）は biz（busilabo／lilocle）で見分けるので、表の事業の名前を biz に戻して渡す
+    g.posts.forEach(function (p) { p.Business = bizCode(p.Business); });
+    g.tests.forEach(function (t) { t.Business = bizCode(t.Business); });
     // 3月末までのミッション（2026-11-17 寺尾さんとの打ち合わせ）：マーケティングの道具10個
     try {
       if (!toolListId) toolListId = await findListId(TOOL_LIST);
@@ -1115,7 +1124,7 @@
     addTest: async function (t) {
       if (!testListId) testListId = await findListId(TEST_LIST);
       if (!testListId) throw new Error("「試していること」の表が見つかりません");
-      await graph("/sites/" + siteId + "/lists/" + testListId + "/items", { method: "POST", body: { fields: { Title: t.title, Business: t.biz, Channel: t.channel, StartDate: t.start, EndDate: t.end, Change: t.change || t.title, Measure: t.measure || "", Status: "試している", Deleted: false } } });
+      await graph("/sites/" + siteId + "/lists/" + testListId + "/items", { method: "POST", body: { fields: { Title: t.title, Business: bizName(t.biz), Channel: t.channel, StartDate: t.start, EndDate: t.end, Change: t.change || t.title, Measure: t.measure || "", Status: "試している", Deleted: false } } });
       await loadGrowth();
     },
     setTest: async function (id, status, result) {
@@ -2006,6 +2015,10 @@
   var NO_TASK_REPORTS = ["amazon-morning", "ai-news"];
   // 仕事にしない要対応。「キューに残ったまま」はアプリを開けば片付くので、仕事にしない（2026-10-16 代表の指定）
   var NO_TASK_ACTIONS = ["watch-queue"];
+  // Claude Code が作業の途中で置いた「代表あての作業」（目印 rep-○○。例：「毎日SEOコラム下書き作成」の手順2を差し替える）は、
+  // その場で代表と一緒に進めるので仕事にしない（2026-11-26 代表の指定）。Gmail のつなぎ直し（今日の報告ルーティンが置く）だけは仕事にする
+  var CC_WORK_ID = /^rep-(?!gmail-reauth$)/;
+  var CC_WORK_DROP = "Claude Code の途中の作業として片付ける";
   // LILOCLE の返信案づくりが「営業」と見た問い合わせ（例：返信案を確認する（○○様・営業・ご提案（Web制作））／要判断：営業のご連絡です）。
   // 返事をしないので仕事にしない（2026-11-06 代表の指定）
   function salesReplyAction(id, text) {
@@ -2078,7 +2091,7 @@
     });
     // 毎朝の Amazon チェックは報告だけ（価格の判断は代表が報告を見て行う。代表の指定 2026-10-15）
     var actions = NO_TASK_REPORTS.indexOf(data.routine) !== -1 ? [] : (data.actions || []).filter(function (a) {
-      return NO_TASK_ACTIONS.indexOf(a && a.id) === -1 && !salesReplyAction(a && a.id, (a && a.title || "") + "\n" + (a && a.detail || ""));
+      return NO_TASK_ACTIONS.indexOf(a && a.id) === -1 && !CC_WORK_ID.test(a && a.id || "") && !salesReplyAction(a && a.id, (a && a.title || "") + "\n" + (a && a.detail || ""));
     }).slice(0, 20);
     // 仕組みの見張り：今回の報告に出てこない「止まっています」の仕事は、直った（または誤報だった）ので片付ける
     if (data.routine === "watch" && window.__app && window.__app.setTaskStatus) {
@@ -2393,6 +2406,10 @@
         // 仕事にしない相手に決める前に入っていた分（今週のゴールには数えない）
         window.__app.setTaskStatus(c, "完了");
         addNote(c, NOT_WORK_DROP, "返事も対応もいらないお知らせなので、仕事にしないことにしました");
+      } else if (/^routine:/.test(k) && CC_WORK_ID.test(k.slice(8))) {
+        // Claude Code の途中の作業（今週のゴールには数えない）
+        window.__app.setTaskStatus(c, "完了");
+        addNote(c, CC_WORK_DROP, "Claude Code で作業している途中のできごとなので、仕事にしないことにしました");
       } else if (/^routine:lilocle-(ORDER|tenken-)/.test(k) &&((getRoleEl(c, "status") || {}).textContent || "未着手").trim() === "未着手" && lastReportedDaysAgo(c) >= QUIET_DAYS) {
         // LILOCLE 受注運用の指摘：毎日の点検で、まだのものは毎回「再び指摘」される。3日続けて出てこなければ片付いた（2026-11-06 代表の指定）
         window.__app.setTaskStatus(c, "完了");
