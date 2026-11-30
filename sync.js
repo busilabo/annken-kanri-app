@@ -976,7 +976,8 @@
   function bizName(b) { return BIZ_NAME[b] || b || ""; }
   function bizCode(b) { return BIZ_CODE[b] || b || ""; }
   var METRIC_OF = { ig: "reach", fb: "views", mail: "site_visits", yomimono: "views", feature: "views", column: "views", site: "sessions", sales: "sales" };
-  var METRIC_SOURCE = { ig: "Windsor.ai（Instagram）", fb: "Windsor.ai（Facebook）", column: "GA4（ビジラボ分析）", site: "GA4（ビジラボ分析）", mail: "Shopify", yomimono: "Shopify", feature: "Shopify", sales: "Shopify" };
+  // ig・fb は 2026-12-01 から Muse のファイル（それまでの行は Windsor.ai）
+  var METRIC_SOURCE = { ig: "Muse（Instagram）", fb: "Muse（Facebook）", column: "GA4（ビジラボ分析）", site: "GA4（ビジラボ分析）", mail: "Shopify", yomimono: "Shopify", feature: "Shopify", sales: "Shopify" };
   var metricListId = null;
   async function recordMetrics(st) {
     var d = st && st.loaded && st.data;
