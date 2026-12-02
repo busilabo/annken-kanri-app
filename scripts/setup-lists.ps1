@@ -345,6 +345,20 @@ $Plan = [ordered]@{
     @{ name = 'Source';      type = 'text';      desc = '出典（どのセッション・回答から取ったか）' }
     $Deleted
   )}
+  # 2026-12-02 代表の指定：毎週のデジタルマーケティングの学びを、全社員の学びにする（中身は非公開の scripts/manabi-add.ps1 で入れる）
+  '学び' = @{ create = $true; columns = @(
+    @{ name = 'LearnKey';    type = 'text';      desc = '目印（mkt-20261124-01 など。同じ学びを2回入れないため）'; indexed = $true }
+    @{ name = 'Theme';       type = 'text';      desc = 'テーマ（HPの役目／ファーストビュー／ことば／ターゲット／計測／進め方／営業 など）' }
+    @{ name = 'Lesson';      type = 'multiline'; desc = '学んだこと（やさしい言葉で）' }
+    @{ name = 'Why';         type = 'multiline'; desc = 'なぜ大事か' }
+    @{ name = 'HowWeUse';    type = 'multiline'; desc = 'ビジラボでどう使ったか・使うか' }
+    @{ name = 'TryThis';     type = 'multiline'; desc = 'スタッフが自分の仕事で試せること' }
+    @{ name = 'MeetingDate'; type = 'text';      desc = '学んだ日（YYYY-MM-DD）'; indexed = $true }
+    @{ name = 'Source';      type = 'text';      desc = '出典（打ち合わせの回・資料の場所）' }
+    @{ name = 'Status';      type = 'text';      desc = '学んだ／使っている／身についた' }
+    @{ name = 'SharedAt';    type = 'text';      desc = '全員に届けた日（YYYY-MM-DD。まだなら空）' }
+    $Deleted
+  )}
 }
 
 function Get-GraphToken {
