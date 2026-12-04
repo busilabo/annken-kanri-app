@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 公開のときに、公開の仕組み（.github/workflows/publish-annken-kanri-app.yml）がこの版の番号に書き換える。手元では dev のまま -->
-<meta name="app-version" content="953e0e6">
+<meta name="app-version" content="d3bbc9d">
 <title>ビジラボ 仕事管理</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
@@ -2005,7 +2005,7 @@
   .tile.dragging { opacity: .45; }
   .band.drop-over { outline: 3px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
 </style>
-<script src="rules.js?v=953e0e6"></script>
+<script src="rules.js?v=d3bbc9d"></script>
 </head>
 <body>
 
@@ -8411,6 +8411,8 @@
       (it.spam ? '<span class="tile-spam-btns"><button type="button" class="claim-btn" data-spam-keep="' + key + '">仕事にする</button>' +
         '<button type="button" class="pass-btn" data-spam-drop="' + key + '">不要</button></span>' : '') +
       (it.spamMove ? '<button type="button" class="link-inline tile-spam-move" data-spam-move="' + key + '" title="営業・迷惑メールなら、迷惑メール振分け分に移します">📭 迷惑メールへ</button>' : '') +
+      // 開かずに完了にする（2026-12-04 代表の指定：トップ画面からいきなり完了に）。迷惑メールの判断待ちは「不要」で片付けるので出さない
+      (!it.spam && !isDone(it.card) ? '<button type="button" class="pass-btn tile-done-btn" data-tile-done="' + key + '" title="開かずに、この仕事を完了にします">✅ 完了</button>' : '') +
       (it.avatar !== false ? avatarHtml(owner, { off: it.ownerOff }) : '') +
       '</div></div>';
   }
@@ -9117,6 +9119,42 @@
   }
 
   // 案件の仕事を「終わった」にしたとき：おつかれさまと、案件の進み（2026-11-18 代表の指定：やる気が出るように）
+  // トップ画面の札の「✅ 完了」（2026-12-04 代表の指定）。開かずにすぐ完了にし、6秒だけ「↩ 戻す」を出す。
+  // マニュアルの下書きと最終チェックは、戻されなかったときだけ動かす
+  var tileDonePending = {};
+  function doneFromTile(card) {
+    if (!card || isDone(card)) return;
+    var key = jumpKeyOf(card);
+    var before = statusOf(card) || '未着手';
+    var who = ownerOf(card) !== UNASSIGNED ? ownerOf(card) : currentUser;
+    setTaskStatus(card, '完了');
+    addHistoryEntry(card, 'task', '完了にする', '完了', null, (who ? who + 'さんが' : '') + 'トップ画面から完了');
+    applyAll();
+    celebrateDone(card);
+    var old = document.querySelector('.tile-undo-toast'); if (old) old.remove();
+    var box = document.createElement('div');
+    box.className = 'd-toast tile-undo-toast';
+    box.innerHTML = '✅ 完了にしました<small>' + esc(cardTitle(card)).slice(0, 40) + '</small><button type="button" class="pass-btn" data-tile-undo="' + key + '">↩ 戻す</button>';
+    document.body.appendChild(box);
+    var timer = setTimeout(function () {
+      delete tileDonePending[key];
+      box.remove();
+      if (!isDone(card)) return;
+      if (window.__manualOps && window.__manualOps.onComplete) window.__manualOps.onComplete(card);
+      finalCheckSoon(card);
+    }, 6000);
+    tileDonePending[key] = { before: before, timer: timer, box: box };
+  }
+  function undoTileDone(btn) {
+    var key = btn.getAttribute('data-tile-undo');
+    var p = tileDonePending[key], card = jumpRegistry[key];
+    if (!p || !card) return;
+    clearTimeout(p.timer); p.box.remove(); delete tileDonePending[key];
+    setTaskStatus(card, p.before);
+    addHistoryEntry(card, 'task', '未完了に戻す', p.before, null, 'トップ画面の「完了」を戻した');
+    applyAll();
+  }
+
   function celebrateDone(card) {
     try {
       if (!dealState || !dealState.loaded) return;
@@ -9411,6 +9449,10 @@
       applyAll();
       return;
     }
+    var tileDone = e.target.closest('[data-tile-done]');
+    if (tileDone) { doneFromTile(jumpRegistry[tileDone.getAttribute('data-tile-done')]); return; }
+    var tileUndo = e.target.closest('[data-tile-undo]');
+    if (tileUndo) { undoTileDone(tileUndo); return; }
     var pickBtn = e.target.closest('[data-pick-key]');
     if (pickBtn) { togglePicker(pickBtn); return; }
     var passBtn = e.target.closest('[data-pass-key]');
@@ -9813,8 +9855,8 @@
 })();
 </script>
 <script src="vendor/msal-browser.min.js"></script>
-<script src="sync.js?v=953e0e6"></script>
-<script src="chat.js?v=953e0e6"></script>
+<script src="sync.js?v=d3bbc9d"></script>
+<script src="chat.js?v=d3bbc9d"></script>
 <script>
 // 新しい版が出たら知らせて切り替える（2026-11-17 代表の指摘：ブラウザが古い版を覚えていて、更新しても前の画面のままだった）。
 // 公開のたびに version.txt に版の番号が入る。5分ごとと、画面に戻ってきたときに見比べ、違えば上に帯を出す。押すと読み直す（入力中の内容を消さないよう、勝手には読み直さない）
