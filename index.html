@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 公開のときに、公開の仕組み（.github/workflows/publish-annken-kanri-app.yml）がこの版の番号に書き換える。手元では dev のまま -->
-<meta name="app-version" content="d3bbc9d">
+<meta name="app-version" content="4496ae3">
 <title>ビジラボ 仕事管理</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
@@ -1951,6 +1951,16 @@
   .s-deal-go:hover { border-color: var(--accent); }
   .d-toast { position: fixed; left: 50%; top: calc(16px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); z-index: 9999; background: var(--text); color: var(--surface); padding: 10px 20px; border-radius: 16px; font-weight: 700; font-size: 15px; text-align: center; box-shadow: 0 6px 24px rgba(0, 0, 0, .2); }
   .d-toast small { display: block; font-weight: 400; font-size: 12.5px; opacity: .85; }
+  .tile-undo-toast .pass-btn { margin-top: 6px; }
+  /* LILOCLE のお問い合わせ以外をまとめた1枚（2026-12-04） */
+  .lilo-group-box > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+  .lilo-group-box > summary::-webkit-details-marker { display: none; }
+  .lilo-group-open { color: var(--accent); }
+  .lilo-group-box[open] .lilo-group-open { display: none; }
+  .lilo-group-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .lilo-group-list li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; }
+  .lilo-group-list li .link-inline { flex: 1 1 160px; text-align: left; }
+  .lilo-group-meta { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
   .d-conf { position: fixed; top: -12px; width: 8px; height: 12px; border-radius: 2px; z-index: 9998; animation: d-fall 1.5s ease-in forwards; pointer-events: none; background: var(--accent); }
   .d-conf[data-c="1"] { background: #D99A00; }
   .d-conf[data-c="2"] { background: #2F6FB5; }
@@ -2005,7 +2015,7 @@
   .tile.dragging { opacity: .45; }
   .band.drop-over { outline: 3px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
 </style>
-<script src="rules.js?v=d3bbc9d"></script>
+<script src="rules.js?v=4496ae3"></script>
 </head>
 <body>
 
@@ -8368,6 +8378,52 @@
       buckets[ORDER[g.band]].unshift(tile);
     });
   }
+  // LILOCLE の「お問い合わせ以外」を1枚にまとめる（2026-12-04 代表の指定：お客様・メーカー様からのお問い合わせ以外の仕事が多くて見づらい）。
+  // お問い合わせ＝取引先の番号（作り手さん・お客様）・注文番号・退会の印・メーカー対応のメール。どれも無いもの（営業・お知らせのメール、定時の仕事など）をまとめる。
+  // まとめた1枚は開くとその場に1件ずつ並び、それぞれ開く・✅ 完了ができる
+  function liloInquiry(card) {
+    if (roleVal(card, 'partnerId')) return true;
+    var key = roleVal(card, 'teamsMessageId');
+    if (key.indexOf('mail:taikai:') === 0) return true;
+    if (/ORDER\s*\d{3,}/i.test(roleVal(card, 'dealId') + ' ' + cardTitle(card) + ' ' + roleVal(card, 'content'))) return true;
+    if (key.indexOf('mail:') === 0 && /メーカー/.test(roleVal(card, 'category'))) return true;
+    return false;
+  }
+  function groupLiloOtherTiles(buckets) {
+    var ORDER = ['urgent', 'week', 'next', 'later'], items = [], band = 9;
+    ORDER.forEach(function (b, bi) {
+      buckets[b].forEach(function (it) {
+        if (it.dealTile || it.card.getAttribute('data-kind') !== 'task' || !/LILOCLE/.test(businessOf(it.card)) || liloInquiry(it.card)) return;
+        items.push(it); band = Math.min(band, bi);
+      });
+    });
+    if (items.length < 2) return;
+    ORDER.forEach(function (b) { buckets[b] = buckets[b].filter(function (it) { return items.indexOf(it) === -1; }); });
+    items.sort(byDue);
+    buckets[ORDER[band]].unshift({ card: items[0].card, liloGroup: true, items: items, urgent: items.some(function (it) { return it.urgent; }),
+      claim: items.every(function (it) { return ownerOf(it.card) === UNASSIGNED; }) });
+  }
+  function liloGroupTileHtml(it) {
+    var bizI = BUSINESSES.indexOf(businessOf(it.card)) + 1;
+    var mails = it.items.filter(function (x) { return roleVal(x.card, 'teamsMessageId').indexOf('mail:') === 0; }).length;
+    var kinds = [mails ? '営業・お知らせのメール ' + mails : '', it.items.length - mails ? 'そのほか ' + (it.items.length - mails) : ''].filter(Boolean).join('・');
+    var first = it.items[0].card, fd = cardDue(first);
+    var owners = it.items.map(function (x) { return ownerOf(x.card); }).filter(function (o, i, a) { return o !== UNASSIGNED && a.indexOf(o) === i; });
+    return '<div class="tile d-btile lilo-group"' + (bizI ? ' data-biz-i="' + bizI + '"' : '') + (it.urgent ? ' data-urgent' : '') + '>' +
+      '<details class="lilo-group-box"><summary class="tile-main">' +
+      '<span class="d-btile-tag">🌿 LILOCLE・お問い合わせ以外 ' + it.items.length + '件</span>' +
+      '<span class="tile-title">' + esc(kinds) + '</span>' +
+      '<span class="tile-meta">▶ 次：' + esc(cardTitle(first)) + (fd ? '（' + esc(String(fd).slice(5, 10).replace('-', '/').replace(/^0/, '')) + '）' : '') + '</span>' +
+      '<span class="tile-meta lilo-group-open">開いて1件ずつ見る ▾</span></summary>' +
+      '<ul class="lilo-group-list">' + it.items.map(function (x) {
+        var k = jumpKeyOf(x.card), d = cardDue(x.card), o = ownerOf(x.card);
+        return '<li><button type="button" class="link-inline" data-jump-key="' + k + '">' + esc(cardTitle(x.card)) + '</button>' +
+          '<span class="lilo-group-meta">' + (d ? esc(String(d).slice(5, 10).replace('-', '/').replace(/^0/, '')) : '期限なし') + (o !== UNASSIGNED ? '・' + esc(o) + 'さん' : '') + '</span>' +
+          '<button type="button" class="pass-btn tile-done-btn" data-tile-done="' + k + '" title="開かずに、この仕事を完了にします">✅ 完了</button></li>';
+      }).join('') + '</ul></details>' +
+      '<div class="tile-foot"><span class="tile-badges">' + (it.urgent ? '<span class="row-badge" data-tone="crit">🔥 急ぎ</span>' : '') + '</span>' +
+      '<span class="d-avs">' + owners.slice(0, 4).map(function (o) { return avatarHtml(o); }).join('') + '</span></div></div>';
+  }
   function dealTileHtml(it) {
     var d = it.deal, pr = it.pr, nx = it.nx, nxo = nx ? ownerOf(nx) : '', nxd = nx ? cardDue(nx) : '';
     var bizI = BUSINESSES.indexOf(d.Business) + 1;
@@ -8389,6 +8445,7 @@
   }
   function tileHtml(it) {
     if (it.dealTile) return dealTileHtml(it);
+    if (it.liloGroup) return liloGroupTileHtml(it);
     var key = jumpKeyOf(it.card);
     var badges = (it.badges || []).filter(Boolean);
     var tone = badges.some(function (b) { return b.tone === 'crit'; }) ? 'crit' : badges.some(function (b) { return b.tone === 'warn'; }) ? 'warn' : (it.tone || 'neutral');
@@ -8566,6 +8623,7 @@
     });
     buckets.urgent.sort(byUrgency); buckets.week.sort(byDue); buckets.next.sort(byDue); buckets.later.sort(byDue);
     groupDealTiles(buckets);
+    groupLiloOtherTiles(buckets);
 
     // 毎週・毎月の仕事（ひな形）
     var tpl = function (kindName) {
@@ -9855,8 +9913,8 @@
 })();
 </script>
 <script src="vendor/msal-browser.min.js"></script>
-<script src="sync.js?v=d3bbc9d"></script>
-<script src="chat.js?v=d3bbc9d"></script>
+<script src="sync.js?v=4496ae3"></script>
+<script src="chat.js?v=4496ae3"></script>
 <script>
 // 新しい版が出たら知らせて切り替える（2026-11-17 代表の指摘：ブラウザが古い版を覚えていて、更新しても前の画面のままだった）。
 // 公開のたびに version.txt に版の番号が入る。5分ごとと、画面に戻ってきたときに見比べ、違えば上に帯を出す。押すと読み直す（入力中の内容を消さないよう、勝手には読み直さない）
