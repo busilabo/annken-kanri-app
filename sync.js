@@ -952,10 +952,14 @@
     mktBusy = true;
     var st = { loaded: false };
     try {
-      var list = await graph("/drives/" + LILO_DRIVE + "/items/" + STATUS_FOLDER + "/children?$select=id,name&$top=200");
-      var f = (list.value || []).filter(function (x) { return /^marketing-status-\d{8}\.json$/.test(x.name); }).sort(function (a, b) { return a.name < b.name ? 1 : -1; })[0];
+      // 2026-12-06 代表の指定「全てデータベースから」：台帳係のマーケティング係が、データベースだけを読んで毎朝 9:40 に
+      // 「データベース/マーケティング/まとめ」に置く。そこが空のときだけ、前の置き場所（案件管理キュー/status。Claude の毎朝の集計）を見る
+      var pickNewest = function (list) { return (list.value || []).filter(function (x) { return /^marketing-status-\d{8}\.json$/.test(x.name); }).sort(function (a, b) { return a.name < b.name ? 1 : -1; })[0]; };
+      var f = null;
+      try { f = pickNewest(await graph("/drives/" + LILO_DRIVE + "/root:/" + ["データベース", "マーケティング", "まとめ"].map(encodeURIComponent).join("/") + ":/children?$select=id,name&$top=999")); } catch (e0) { log("marketing summary folder: " + e0.message); }
+      if (!f) f = pickNewest(await graph("/drives/" + LILO_DRIVE + "/items/" + STATUS_FOLDER + "/children?$select=id,name&$top=200"));
       if (f) { st.data = await graph("/drives/" + LILO_DRIVE + "/items/" + f.id + "/content"); st.loaded = true; }
-      else st.error = "まだ数字が届いていません（毎朝の「マーケティングの様子」の集計が置きます）";
+      else st.error = "まだ数字が届いていません（毎朝 9:40 に、データベースからまとめます）";
     } catch (e) { log("marketing status failed: " + e.message); st.error = "読めませんでした（" + e.message.slice(0, 60) + "）"; }
     try { st.drafts = await columnDrafts(); } catch (e) { log("column drafts failed: " + e.message); st.draftsError = e.message.slice(0, 60); }
     window.__app.setMktStatus(st);
