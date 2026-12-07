@@ -1160,6 +1160,12 @@
       if (!/^mkt:/.test(k) || !isOpenTask(c) || wanted[k]) return;
       // 今回その数字が取れなかったもの（r.hold）は、戻ったとは言えないので片付けない（2026-11-15）
       if ((r.hold || []).some(function (h) { return k.indexOf(h) === 0; })) return;
+      // 見なくなった目安（2026-12-07 代表の指定：LILOCLE のメーカー紹介を削除）の仕事は、その理由で片付ける
+      if (/^mkt:lilo-feature:/.test(k)) {
+        window.__app.setTaskStatus(c, "完了");
+        addNote(c, "自動で完了", "メーカー紹介はマーケティングの様子で見なくなったので、完了にしました（2026-12-07 代表の指定）");
+        return;
+      }
       var isDraft = /^mkt:column-draft:/.test(k);
       if (isDraft ? !st.drafts : !trusted) return;
       window.__app.setTaskStatus(c, "完了");
