@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 公開のときに、公開の仕組み（.github/workflows/publish-annken-kanri-app.yml）がこの版の番号に書き換える。手元では dev のまま -->
-<meta name="app-version" content="3bf519f">
+<meta name="app-version" content="f96dfe0">
 <title>ビジラボ 仕事管理</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
@@ -1791,6 +1791,9 @@
   .today-alerts:empty { display: none; }
   .today-alerts > .ta-dm { margin: 2px 0 6px; }
   .dm-tasks li { list-style: none; }
+  .dm-ideas { margin: 0; padding-left: 1.4em; display: grid; gap: 4px; font-size: 13.5px; }
+  .dm-ideas li > span { margin-right: 8px; }
+  .dm-ideas .seo-kind { margin-right: 6px; }
   .dm-tasks .link-inline { text-align: left; }
   .deal-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 4px 0 12px; }
   .deal-biz { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -2018,7 +2021,7 @@
   .tile.dragging { opacity: .45; }
   .band.drop-over { outline: 3px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
 </style>
-<script src="rules.js?v=3bf519f"></script>
+<script src="rules.js?v=f96dfe0"></script>
 </head>
 <body>
 
@@ -7021,6 +7024,7 @@
   }
   function mktIssueHtml(i) { return '<li>' + LILO_LIGHT[i.tone] + ' ' + esc(i.text) + (i.task ? ' <small>→ 仕事に入れました（だれでも受け取れます）</small>' : '') + '</li>'; }
   function renderLiloStatus() {
+    try { renderDmLiloStatus(); } catch (e) { console.log('dm lilo render failed: ' + e.message); }
     var box = document.querySelector('[data-lilo-status]');
     if (!box) return;
     var s = liloState;
@@ -7557,15 +7561,39 @@
   // ---- デジタルマーケティングの仕事（2026-12-07 代表の指定：発信・SNS・コラム・ホームページなどの仕事は、ビジラボの行ではなくデジタルマーケティングの下に）----
   // ビジラボの仕事のうち、種類が「発信」のもの、または題に発信・ホームページの言葉があるもの（問い合わせ・営業は除く）
   var DM_TASK_WORDS = /Instagram|インスタ|Facebook|フェイスブック|コラム|note|ホームページ|HP|ランディングページ|LP|SEO|投稿|メルマガ|デジタルマーケティング|計測|GA4|Search Console|YouTube|TikTok|LINE/i;
-  function isDmTask(c) {
-    if (c.getAttribute('data-kind') !== 'task' || businessOf(c) !== DX_BUSINESS) return false;
+  // LILOCLE（2026-12-07）：種類が「発信」、または題に Instagram・メルマガ・読みもの・メーカー紹介・特集・トップページなど（お客様対応・メーカー対応・問い合わせは除く）
+  var DM_TASK_WORDS_LILO = /Instagram|インスタ|メルマガ|読みもの|メーカー紹介|特集|投稿|トップページ|模様替え|ヘッダー|SEO|LINE|ありがとうメール|ホームページ/i;
+  function isDmTask(c, biz) {
+    var lilo = biz === 'lilocle';
+    if (c.getAttribute('data-kind') !== 'task' || businessOf(c) !== (lilo ? 'LILOCLE運営' : DX_BUSINESS)) return false;
     var cat = roleVal(c, 'category');
     if (cat === '発信') return true;
-    if (cat === '問い合わせ・営業') return false;
-    return DM_TASK_WORDS.test(cardTitle(c));
+    if (/^(問い合わせ・営業|お客様対応|メーカー対応)$/.test(cat)) return false;
+    return (lilo ? DM_TASK_WORDS_LILO : DM_TASK_WORDS).test(cardTitle(c));
   }
-  function dmTasksHtml() {
-    var list = liveCards('task').filter(function (c) { return !isDone(c) && isDmTask(c); });
+  // 💡 改善案（2026-12-07 代表の指定：デジタルマーケティングに要るのは改善案。ごちゃごちゃさせず、3行まで）
+  // 先週の振り返りの「次の一手」（毎朝の集計の review。Claude がデータベースの数字から書く）＋ビジラボは SEO の伸ばしどころを1つ。
+  // ボタンの目印は成長の画面と同じなので、どちらで入れても「✓ 仕事に入れました」になる
+  function dmIdeasHtml(biz) {
+    var a = mktState.loaded ? mktState.data : null, r = a && a.review, b = r && r[biz], s = a && a.seo;
+    var rows = [];
+    (b && Array.isArray(b.next) ? b.next : []).slice(0, 2).forEach(function (t, i) {
+      rows.push({ key: 'growth:' + biz + ':' + (r.from || '') + ':' + i, text: t, week: mktMd(r.from) + '〜' + mktMd(r.to) });
+    });
+    if (biz === 'busilabo' && s && Array.isArray(s.ideas) && s.ideas[0]) {
+      var it = s.ideas[0];
+      rows.push({ key: 'seo:' + (s.to || '') + ':0', text: (it.target ? it.target + '：' : '') + (it.text || ''), week: mktMd(s.from) + '〜' + mktMd(s.to) + ' の検索', tag: '検索' });
+    }
+    var head = '<div class="lilo-sec">💡 改善案' + (r && r.from ? '<small>（先週 ' + esc(mktMd(r.from) + '〜' + mktMd(r.to)) + ' の数字から）</small>' : '') + '</div>';
+    if (!rows.length) return head + '<div class="mk-none">改善案は、次の毎朝のまとめ（9:40）から出ます</div>';
+    return head + '<ol class="dm-ideas">' + rows.slice(0, 3).map(function (x) {
+      var has = window.__growth && window.__growth.hasTask(x.key);
+      return '<li><span>' + (x.tag ? '<span class="seo-kind">' + x.tag + '</span>' : '') + esc(x.text) + '</span>' +
+        (has ? '<span class="rv-btn done">✓ 仕事に入れました</span>' : '<button type="button" class="rv-btn" data-next-add="' + esc(x.key) + '" data-next-biz="' + biz + '" data-next-text="' + esc(x.text) + '" data-next-week="' + esc(x.week) + '">＋ 仕事に入れる</button>') + '</li>';
+    }).join('') + '</ol>';
+  }
+  function dmTasksHtml(biz) {
+    var list = liveCards('task').filter(function (c) { return !isDone(c) && isDmTask(c, biz); });
     if (!list.length) return '<div class="lilo-sec">デジタルマーケティングの仕事</div><div class="mk-none">いま開いている仕事はありません</div>';
     list.sort(function (a, b) {
       var oa = isOverdue(a) ? 0 : 1, ob = isOverdue(b) ? 0 : 1;
@@ -7590,8 +7618,20 @@
     box.setAttribute('data-tone', m.tone);
     box.innerHTML = '<details open><summary class="lilo-head"><b>🌐 ビジラボのデジタルマーケティング</b><span class="lilo-sum">' + LILO_LIGHT[m.tone] + ' ' + esc(statusSum(m.bad, m.warn, 'ちゃんと回っています', m.tone)) + '</span>' +
       (m.at ? '<small class="lilo-at">' + esc(m.at) + '</small>' : '') + '</summary>' +
-      '<div class="lilo-body">' + mktCardsHtml('busilabo') + dmTasksHtml() + seoHtml() + effectHtml('busilabo') +
+      '<div class="lilo-body">' + mktCardsHtml('busilabo') + dmIdeasHtml('busilabo') + dmTasksHtml('busilabo') + seoHtml() + effectHtml('busilabo') +
       '<div class="lilo-foot"><details class="lilo-help"><summary>ℹ️ 数字の見かた</summary><div>数字はすべてデータベース（データベース/マーケティング）から毎朝 9:40 にまとめたもの（Instagram・Facebook は Muse の記録、note は毎晩の記録、ホームページは GA4・Search Console の記録、コラムの公開は busilabo.com を毎朝記録）で、コラムの下書きは SharePoint のフォルダを今見た数です。目安：SNS は週1本（8日で🟡・14日で🔴）、コラムの公開は週1本（10日で🔴）。🔴 はだれでも受け取れる仕事になり、様子が戻ると自動で完了します</div></details></div></div></details>';
+  }
+  // ---- LILOCLE のデジタルマーケティング（2026-12-07 代表の指定：ビジラボのデジタルマーケティングの下に）----
+  // 発信のマス（売上・Instagram・メルマガ・読みもの・メーカー紹介）→ 💡 改善案 → 仕事。注文などの運用は今までどおり成長の画面の LILOCLE の箱
+  function renderDmLiloStatus() {
+    var box = document.querySelector('[data-dm-lilo-status]');
+    if (!box) return;
+    var m = mktPart('lilocle');
+    box.setAttribute('data-tone', m.tone);
+    box.innerHTML = '<details open><summary class="lilo-head"><b>🌿 LILOCLE のデジタルマーケティング</b><span class="lilo-sum">' + LILO_LIGHT[m.tone] + ' ' + esc(statusSum(m.bad, m.warn, 'ちゃんと回っています', m.tone)) + '</span>' +
+      (m.at ? '<small class="lilo-at">' + esc(m.at) + '</small>' : '') + '</summary>' +
+      '<div class="lilo-body">' + mktCardsHtml('lilocle', { sales: liloState.sales }) + dmIdeasHtml('lilocle') + dmTasksHtml('lilocle') +
+      '<div class="lilo-foot"><details class="lilo-help"><summary>ℹ️ 数字の見かた</summary><div>売上は Shopify の今の数字、発信の数字はデータベース（データベース/マーケティング）から毎朝 9:40 にまとめたものです（Instagram は Muse の記録、メルマガ・読みもの・メーカー紹介は Shopify の記録、閲覧は GA4 の記録）。改善案は先週の数字から Claude が出したもので、「＋ 仕事に入れる」でだれでも受け取れる仕事になります。注文・発送などの運用は「📈 成長」の画面の LILOCLE の箱にあります</div></details></div></div></details>';
   }
   // ---- 成長の画面（2026-11-17 代表の指定。見本「成長の画面」の A〜D をそのまま。データは SharePoint の「目標と数字」「発信」「試していること」と毎朝の集計）----
   var growthState = { loaded: false, goals: [], posts: [], tests: [] };
@@ -7908,7 +7948,7 @@
       var b = document.querySelector(x[0]); if (!b) return '';
       var tone = b.getAttribute('data-tone') || 'ok', sum = b.querySelector('.lilo-sum'), gh = x[2] ? goalHeadline(x[2]) : '';
       var reds = Array.prototype.map.call(b.querySelectorAll('.lilo-issues li'), function (li) { return li.textContent.trim(); }).filter(function (t) { return t.indexOf('🔴') === 0; })
-        .concat(Array.prototype.map.call(b.querySelectorAll('.mk-card[data-tone="bad"]'), function (c) { var t = c.querySelector('.mk-top'), g = c.querySelector('.mk-big'); return '🔴 ' + (t ? t.textContent.trim() : '') + ' ' + (g ? g.textContent.trim() : ''); }));
+        ;
       // 運用状況の信号は、今日の画面にも出す（2026-11-18 代表の指定）。成長の画面の様子から写す
       var opsSec = Array.prototype.filter.call(b.querySelectorAll('.lilo-sec'), function (el) { return el.textContent.trim() === '運用状況'; })[0];
       var opsLights = opsSec && opsSec.nextElementSibling && opsSec.nextElementSibling.classList.contains('lilo-lights') ? opsSec.nextElementSibling.outerHTML : '';
@@ -7928,9 +7968,9 @@
     // 一言の部分だけを描き直す（デジタルマーケティングの「試すこと」を書いている途中で消えないように）
     var rowsBox = box.querySelector('[data-ta-rows]');
     if (!rowsBox) {
-      box.innerHTML = '<div class="ta-head"><b>様子</b><button type="button" class="link-inline" data-go-growth>📈 成長の画面をひらく</button></div><div class="ta-dm lilo-status" data-dm-status></div><div data-ta-rows></div>';
+      box.innerHTML = '<div class="ta-head"><b>様子</b><button type="button" class="link-inline" data-go-growth>📈 成長の画面をひらく</button></div><div class="ta-dm lilo-status" data-dm-status></div><div class="ta-dm lilo-status" data-dm-lilo-status></div><div data-ta-rows></div>';
       rowsBox = box.querySelector('[data-ta-rows]');
-      renderDmStatus();
+      renderDmStatus(); renderDmLiloStatus();
     }
     rowsBox.innerHTML = '<ul class="ta">' + rows + '</ul>';
   }
@@ -7993,7 +8033,7 @@
     var keep = {};
     var keyOf = function (el) { return el.getAttribute('data-test-change') ? 'c:' + el.getAttribute('data-test-change') : 'h:' + el.getAttribute('data-test-ch'); };
     document.querySelectorAll('[data-test-change], [data-test-ch]').forEach(function (el) { keep[keyOf(el)] = el.value; });
-    renderBizStatus(); renderDmStatus(); renderLiloStatus();
+    renderBizStatus(); renderDmStatus(); renderLiloStatus(); renderDmLiloStatus();
     document.querySelectorAll('[data-test-change], [data-test-ch]').forEach(function (el) { if (keep[keyOf(el)]) el.value = keep[keyOf(el)]; });
     renderTodayAlerts();
   }
@@ -10009,8 +10049,8 @@
 })();
 </script>
 <script src="vendor/msal-browser.min.js"></script>
-<script src="sync.js?v=3bf519f"></script>
-<script src="chat.js?v=3bf519f"></script>
+<script src="sync.js?v=f96dfe0"></script>
+<script src="chat.js?v=f96dfe0"></script>
 <script>
 // 新しい版が出たら知らせて切り替える（2026-11-17 代表の指摘：ブラウザが古い版を覚えていて、更新しても前の画面のままだった）。
 // 公開のたびに version.txt に版の番号が入る。5分ごとと、画面に戻ってきたときに見比べ、違えば上に帯を出す。押すと読み直す（入力中の内容を消さないよう、勝手には読み直さない）
