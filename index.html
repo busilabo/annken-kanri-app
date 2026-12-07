@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 公開のときに、公開の仕組み（.github/workflows/publish-annken-kanri-app.yml）がこの版の番号に書き換える。手元では dev のまま -->
-<meta name="app-version" content="f96dfe0">
+<meta name="app-version" content="0c449ae">
 <title>ビジラボ 仕事管理</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
@@ -2021,7 +2021,7 @@
   .tile.dragging { opacity: .45; }
   .band.drop-over { outline: 3px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
 </style>
-<script src="rules.js?v=f96dfe0"></script>
+<script src="rules.js?v=0c449ae"></script>
 </head>
 <body>
 
@@ -7136,6 +7136,10 @@
     { id: 'newsletter', key: 'lilo-mail', label: 'メルマガ', unit: '通', verb: '配信', title: 'LILOCLE のメルマガを送る',
       steps: ['Claude（LILOCLE運営AIチーム）に「今週のメルマガの文案を作って」と頼む（会員さん向け。いつもは 11:45 ごろに配信）',
         'Shopify 管理画面 →「マーケティング」→「Shopify Email」で作り、文面と商品のリンクを確かめて送る'] },
+    // LINE（2026-12-07 代表の指定）：数字はマーケティング係が LINE から毎朝データベース（データベース/マーケティング/LINE）に置く。配信＝一斉か絞り込みの配信があった日
+    { id: 'line', key: 'lilo-line', label: 'LINE', unit: '回', verb: '配信', title: 'LILOCLE の LINE を配信する', fromLine: true,
+      steps: ['メルマガと同じ中身を、LINE 向けに短くする（Claude（LILOCLE運営AIチーム）に「今週の LINE の配信文を作って」と頼む）',
+        'LINE 公式アカウントの管理画面 →「メッセージ配信」で作り、画像とリンクを確かめて配信する（メルマガの24時間以内が目安）'] },
     { id: 'yomimono', key: 'lilo-yomimono', label: '読みもの', unit: '本', verb: '公開', title: 'LILOCLE の読みものを1本公開する',
       steps: ['Claude（LILOCLE運営AIチーム）に「読みものの記事を作って」と頼む',
         'Shopify 管理画面 →「コンテンツ」→「ブログ記事」で、ブログ「読み物」に記事を作って公開する'] },
@@ -7293,6 +7297,7 @@
     MKT_LILO.forEach(function (def) {
       var x = lilo ? lilo[def.id] : null;
       if (!a) { T('lilocle', def.label, 'warn', msg); return; }
+      if (!x && def.fromLine) { T('lilocle', def.label, 'off', '次の朝の集計から出ます'); hold.push('mkt:' + def.key + ':'); return; }
       if (!x) { T('lilocle', def.label, 'warn', '数字が届いていません'); issues.push({ biz: 'lilocle', tone: 'warn', text: '［' + def.label + '］今朝の集計に数字がありませんでした（Shopify から読めなかったかもしれません）' }); hold.push('mkt:' + def.key + ':'); return; }
       var d = mktDaysSince(x.lastDate);
       var tone = d === null || d >= MKT_PUB_BAD ? 'bad' : d >= MKT_PUB_WARN ? 'warn' : 'ok';
@@ -7440,6 +7445,12 @@
       cards.push(mkCard('💴', '売上', { main: smain, chips: schips, top: top, noWeekly: true, series: sser && sser.series }));
       cards.push(mkCard('📸', 'Instagram', { tile: tile('Instagram'), ch: ch('ig'), chips: followers('ig-lilocle'), note: mkTaskNote(m.issues, 'Instagram') }));
       cards.push(mkCard('✉️', 'メルマガ', { tile: tile('メルマガ'), ch: ch('mail'), note: mkTaskNote(m.issues, 'メルマガ') }));
+      // LINE（2026-12-07）：大きな数字は届く人（ブロックを除いた人数）。配信ごとの開封・クリックは API で取れない
+      var ln = a && a.lilocle && a.lilocle.line, lNum = function (v) { return typeof v === 'number'; };
+      cards.push(mkCard('💬', 'LINE', { tile: tile('LINE'), ch: ch('line'), itemWord: '配信', noWeekly: !ch('line'),
+        main: ch('line') ? null : ln && lNum(ln.targetedReaches) ? { name: '届く人', value: ln.targetedReaches, prev: lNum(ln.targetedReaches7dAgo) ? ln.targetedReaches7dAgo : null, unit: '人' } : null,
+        chips: ln && lNum(ln.blocks) ? mkSmall({ name: 'ブロック', value: ln.blocks, prev: lNum(ln.blocks7dAgo) ? ln.blocks7dAgo : null, unit: '人' }) : '',
+        note: mkTaskNote(m.issues, 'LINE') }));
       cards.push(mkCard('📖', '読みもの', { tile: tile('読みもの'), ch: ch('yomimono'), itemWord: '記事', note: mkTaskNote(m.issues, '読みもの') }));
       cards.push(mkCard('🏷', 'メーカー紹介', { tile: tile('メーカー紹介'), ch: ch('feature'), note: mkTaskNote(m.issues, 'メーカー紹介') }));
     } else {
@@ -7631,7 +7642,7 @@
     box.innerHTML = '<details open><summary class="lilo-head"><b>🌿 LILOCLE のデジタルマーケティング</b><span class="lilo-sum">' + LILO_LIGHT[m.tone] + ' ' + esc(statusSum(m.bad, m.warn, 'ちゃんと回っています', m.tone)) + '</span>' +
       (m.at ? '<small class="lilo-at">' + esc(m.at) + '</small>' : '') + '</summary>' +
       '<div class="lilo-body">' + mktCardsHtml('lilocle', { sales: liloState.sales }) + dmIdeasHtml('lilocle') + dmTasksHtml('lilocle') +
-      '<div class="lilo-foot"><details class="lilo-help"><summary>ℹ️ 数字の見かた</summary><div>売上は Shopify の今の数字、発信の数字はデータベース（データベース/マーケティング）から毎朝 9:40 にまとめたものです（Instagram は Muse の記録、メルマガ・読みもの・メーカー紹介は Shopify の記録、閲覧は GA4 の記録）。改善案は先週の数字から Claude が出したもので、「＋ 仕事に入れる」でだれでも受け取れる仕事になります。注文・発送などの運用は「📈 成長」の画面の LILOCLE の箱にあります</div></details></div></div></details>';
+      '<div class="lilo-foot"><details class="lilo-help"><summary>ℹ️ 数字の見かた</summary><div>売上は Shopify の今の数字、発信の数字はデータベース（データベース/マーケティング）から毎朝 9:40 にまとめたものです（Instagram は Muse の記録、メルマガ・読みもの・メーカー紹介は Shopify の記録、LINE は LINE 公式アカウントの記録（届く人＝ブロックを除いた人数。配信ごとの開封・クリックは取れません）、閲覧は GA4 の記録）。改善案は先週の数字から Claude が出したもので、「＋ 仕事に入れる」でだれでも受け取れる仕事になります。注文・発送などの運用は「📈 成長」の画面の LILOCLE の箱にあります</div></details></div></div></details>';
   }
   // ---- 成長の画面（2026-11-17 代表の指定。見本「成長の画面」の A〜D をそのまま。データは SharePoint の「目標と数字」「発信」「試していること」と毎朝の集計）----
   var growthState = { loaded: false, goals: [], posts: [], tests: [] };
@@ -10049,8 +10060,8 @@
 })();
 </script>
 <script src="vendor/msal-browser.min.js"></script>
-<script src="sync.js?v=f96dfe0"></script>
-<script src="chat.js?v=f96dfe0"></script>
+<script src="sync.js?v=0c449ae"></script>
+<script src="chat.js?v=0c449ae"></script>
 <script>
 // 新しい版が出たら知らせて切り替える（2026-11-17 代表の指摘：ブラウザが古い版を覚えていて、更新しても前の画面のままだった）。
 // 公開のたびに version.txt に版の番号が入る。5分ごとと、画面に戻ってきたときに見比べ、違えば上に帯を出す。押すと読み直す（入力中の内容を消さないよう、勝手には読み直さない）
