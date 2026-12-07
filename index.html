@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 公開のときに、公開の仕組み（.github/workflows/publish-annken-kanri-app.yml）がこの版の番号に書き換える。手元では dev のまま -->
-<meta name="app-version" content="5193c60">
+<meta name="app-version" content="6952546">
 <title>ビジラボ 仕事管理</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
@@ -2021,7 +2021,7 @@
   .tile.dragging { opacity: .45; }
   .band.drop-over { outline: 3px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
 </style>
-<script src="rules.js?v=5193c60"></script>
+<script src="rules.js?v=6952546"></script>
 </head>
 <body>
 
@@ -7444,13 +7444,13 @@
       var sser = ch('sales');
       cards.push(mkCard('💴', '売上', { main: smain, chips: schips, top: top, noWeekly: true, series: sser && sser.series }));
       cards.push(mkCard('📸', 'Instagram', { tile: tile('Instagram'), ch: ch('ig'), chips: followers('ig-lilocle'), note: mkTaskNote(m.issues, 'Instagram') }));
-      cards.push(mkCard('✉️', 'メルマガ', { tile: tile('メルマガ'), ch: ch('mail'), note: mkTaskNote(m.issues, 'メルマガ') }));
-      // LINE（2026-12-07）：大きな数字は届く人（ブロックを除いた人数）。配信ごとの開封・クリックは API で取れない
+      // LINE（2026-12-07。メルマガの前に）：大きな数字は届く人（ブロックを除いた人数）。配信ごとの開封・クリックは API で取れない
       var ln = a && a.lilocle && a.lilocle.line, lNum = function (v) { return typeof v === 'number'; };
       cards.push(mkCard('💬', 'LINE', { tile: tile('LINE'), ch: ch('line'), itemWord: '配信', noWeekly: !ch('line'),
         main: ch('line') ? null : ln && lNum(ln.targetedReaches) ? { name: '届く人', value: ln.targetedReaches, prev: lNum(ln.targetedReaches7dAgo) ? ln.targetedReaches7dAgo : null, unit: '人' } : null,
         chips: ln && lNum(ln.blocks) ? mkSmall({ name: 'ブロック', value: ln.blocks, prev: lNum(ln.blocks7dAgo) ? ln.blocks7dAgo : null, unit: '人' }) : '',
         note: mkTaskNote(m.issues, 'LINE') }));
+      cards.push(mkCard('✉️', 'メルマガ', { tile: tile('メルマガ'), ch: ch('mail'), note: mkTaskNote(m.issues, 'メルマガ') }));
       cards.push(mkCard('📖', '読みもの', { tile: tile('読みもの'), ch: ch('yomimono'), itemWord: '記事', note: mkTaskNote(m.issues, '読みもの') }));
       cards.push(mkCard('🏷', 'メーカー紹介', { tile: tile('メーカー紹介'), ch: ch('feature'), note: mkTaskNote(m.issues, 'メーカー紹介') }));
     } else {
@@ -10060,8 +10060,8 @@
 })();
 </script>
 <script src="vendor/msal-browser.min.js"></script>
-<script src="sync.js?v=5193c60"></script>
-<script src="chat.js?v=5193c60"></script>
+<script src="sync.js?v=6952546"></script>
+<script src="chat.js?v=6952546"></script>
 <script>
 // 新しい版が出たら知らせて切り替える（2026-11-17 代表の指摘：ブラウザが古い版を覚えていて、更新しても前の画面のままだった）。
 // 公開のたびに version.txt に版の番号が入る。5分ごとと、画面に戻ってきたときに見比べ、違えば上に帯を出す。押すと読み直す（入力中の内容を消さないよう、勝手には読み直さない）
