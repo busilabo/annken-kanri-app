@@ -1505,6 +1505,47 @@
     steps: function () { return STEPS; },
     // 仕事の種類を AI が候補から1つ選ぶ（classify の mode: "flow"）
     classifyFlow: function (content, options) { return callApi(CLASSIFY_ENDPOINT, { mode: "flow", content: content, options: options }, 40000); } };
+  window.__act.columnPage = columnPage;
+
+  // コラムの確認（2026-12-10 代表の指定：押したらコラムが見られるように）
+  // アップロード用\_差分_YYYYMMDD\public_html\column\ のページを読み、写真（images\）を埋め込んだ1枚の HTML にして返す
+  var UPLOAD_PATH = ["General", "ビジラボ共有(全社)", "公式サイト資料", "アップロード用"];
+  async function driveBytes(id) {
+    var token = await getToken();
+    var res = await fetch("https://graph.microsoft.com/v1.0/drives/" + QUEUE_DRIVE_ID + "/items/" + id + "/content", { headers: { "Authorization": "Bearer " + token } });
+    if (!res.ok) throw new Error("ファイルを読めませんでした（" + res.status + "）");
+    return res.blob();
+  }
+  function blobToDataUrl(blob) {
+    return new Promise(function (ok, ng) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = ng; r.readAsDataURL(blob); });
+  }
+  async function columnPage(folder) {
+    var base = UPLOAD_PATH.concat([folder, "public_html", "column"]).map(encodeURIComponent).join("/");
+    var list;
+    try { list = await graph("/drives/" + QUEUE_DRIVE_ID + "/root:/" + base + ":/children?$select=id,name,lastModifiedDateTime,folder&$top=200"); }
+    catch (e) { throw new Error("フォルダ「" + folder + "\\public_html\\column」が見つかりません"); }
+    var items = list.value || [];
+    var pages = items.filter(function (x) { return !x.folder && /\.html?$/i.test(x.name) && x.name.toLowerCase() !== "index.html"; })
+      .sort(function (a, b) { return (b.lastModifiedDateTime || "").localeCompare(a.lastModifiedDateTime || ""); });
+    if (!pages.length) throw new Error("フォルダ「" + folder + "」にコラムのページ（HTML）がありません");
+    var buf = await (await driveBytes(pages[0].id)).arrayBuffer();
+    var html = new TextDecoder("utf-8").decode(buf);
+    var imgDir = items.filter(function (x) { return x.folder && x.name === "images"; })[0];
+    if (imgDir) {
+      var il = await graph("/drives/" + QUEUE_DRIVE_ID + "/items/" + imgDir.id + "/children?$select=id,name&$top=200");
+      var ids = {};
+      (il.value || []).forEach(function (x) { ids[x.name] = x.id; });
+      var re = /(["'(])(?:\.\/)?images\/([^"')\s?#]+)/g, m, want = {};
+      while ((m = re.exec(html))) { var n = decodeURIComponent(m[2]); if (ids[n]) want[n] = ids[n]; }
+      var urls = {};
+      await Promise.all(Object.keys(want).map(async function (n) { urls[n] = await blobToDataUrl(await driveBytes(want[n])); }));
+      html = html.replace(re, function (all, q, raw) { var n = decodeURIComponent(raw); return urls[n] ? q + urls[n] : all; });
+    }
+    // 写真以外（サイト共通のCSSなど）は公開中のサイトから読む
+    var baseTag = '<base href="https://www.busilabo.com/column/">';
+    html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, function (h) { return h + baseTag; }) : baseTag + html;
+    return { name: pages[0].name, html: html, others: pages.length - 1 };
+  }
 
   function stepsText(steps) {
     if (!steps || !steps.length) return "";
