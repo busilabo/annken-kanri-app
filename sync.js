@@ -1393,13 +1393,59 @@
       } catch (e) { facts.push("（送ったメールは読めませんでした：" + e.message + "）"); }
     }
     (req.related || []).forEach(function (t) { facts.push(t); });
-    var ai = await callApi(VERIFY_ENDPOINT, Object.assign({}, req, { mode: "already", facts: facts.slice(0, 30) }), 60000);
+    // 送ったメールの本文（2026-12-11 代表の指定：返事の中身まで見て決める）
+    var sm;
+    try { sm = await sentMailsFor(req); } catch (e) { sm = { mails: [], notes: ["（送ったメールは読めませんでした：" + e.message + "）"], needAllow: false }; }
+    sm.notes.forEach(function (t) { facts.push(t); });
+    sm.mails.forEach(function (m) { facts.push("送ったメール：" + m.when + " " + m.box + " → " + m.to + "「" + m.subject + "」（本文は Claude が読みました）"); });
+    var ai = await callApi(VERIFY_ENDPOINT, Object.assign({}, req, { mode: "already", facts: facts.slice(0, 30), mails: sm.mails }), 60000);
     if (!ai) throw new Error("Claude に確かめてもらえませんでした");
     var reasons = ai.reasons || [];
     var lines = reasons.map(function (t) { return "💬 " + t; });
     if (ai.left) lines.push("👉 " + ai.left);
     lines.push("―― 確かめた事実 ――");
-    return { done: !!ai.done && !ai.unsure, unsure: !!ai.unsure, reasons: reasons, left: ai.left || "", lines: lines.concat(facts) };
+    return { done: !!ai.done && !ai.unsure, unsure: !!ai.unsure, reasons: reasons, left: ai.left || "", lines: lines.concat(facts), needMailAllow: sm.needAllow };
+  }
+
+  // 送ったメールを読む許可（自分の Mail.Read と、共有のメールボックス lilocle@ などの Mail.Read.Shared）。
+  // 許可の窓は、ボタンを押した直後に開かないとブラウザに止められるので、まだ許可がないときは「許可を出す」ボタンを出す
+  var MAIL_READ_SCOPES = ["Mail.Read", "Mail.Read.Shared"];
+  async function getMailReadToken(interactive) {
+    if (interactive) return (await msalApp.acquireTokenPopup({ scopes: MAIL_READ_SCOPES, account: account })).accessToken;
+    try { return (await msalApp.acquireTokenSilent({ scopes: MAIL_READ_SCOPES, account: account })).accessToken; } catch (e) { return null; }
+  }
+  // 仕事の中身の「返信先：相手（届いたメールボックス に届いたメール…）」から、そのメールボックスの送信済みを見る。
+  // 相手あてのもの・注文番号が件名か本文にあるものを、新しい順に4通まで（本文は引用の前まで）
+  async function sentMailsFor(req) {
+    var out = { mails: [], notes: [], needAllow: false };
+    var m = /返信先：\s*([^\s（(]+@[^\s（(]+)\s*[（(]\s*([^\s）)]+@[^\s）)]+)/.exec(req.content || "");
+    var to = m ? m[1].toLowerCase() : "";
+    var box = m ? m[2].toLowerCase() : (req.business === "LILOCLE運営" && req.orderNo ? "lilocle@lilocle.jp" : "");
+    if (!box || (!to && !req.orderNo)) return out;
+    var token = await getMailReadToken(false);
+    if (!token) { out.needAllow = true; out.notes.push("（送ったメールの本文は、まだ読む許可がありません）"); return out; }
+    var me = ((account && account.username) || "").toLowerCase();
+    var since = new Date(Date.now() - 30 * 86400000).toISOString();
+    var path = (box === me ? "/me" : "/users/" + encodeURIComponent(box)) + "/mailFolders('SentItems')/messages?$filter=" +
+      encodeURIComponent("sentDateTime ge " + since) + "&$orderby=sentDateTime%20desc&$top=100&$select=subject,toRecipients,ccRecipients,sentDateTime,body";
+    var res = await fetch("https://graph.microsoft.com/v1.0" + path, { headers: { "Authorization": "Bearer " + token, "Prefer": 'outlook.body-content-type="text"' } });
+    if (!res.ok) { out.notes.push("（" + box + " の送ったメールは読めませんでした：" + (res.status === 403 || res.status === 404 ? "このメールボックスを見る権限がありません" : res.status) + "）"); return out; }
+    var list = (await res.json()).value || [];
+    var key = req.orderNo ? "ORDER" + req.orderNo : "";
+    list.filter(function (x) {
+      var rcpt = (x.toRecipients || []).concat(x.ccRecipients || []).map(function (r) { return ((r.emailAddress || {}).address || "").toLowerCase(); });
+      var text = (x.subject || "") + "\n" + ((x.body || {}).content || "");
+      return (to && rcpt.indexOf(to) !== -1) || (key && text.indexOf(key) !== -1);
+    }).slice(0, 4).forEach(function (x) {
+      var body = String((x.body || {}).content || "");
+      // 引用（前のメール）から先は読まない
+      var cut = body.search(/\n\s*(-{3,}\s*Original|From:|差出人:|\d{4}年\d{1,2}月\d{1,2}日.{0,40}[:：]\s*\n|>)/);
+      if (cut > 0) body = body.slice(0, cut);
+      out.mails.push({ when: jstShort(x.sentDateTime), box: box, to: (x.toRecipients || []).map(function (r) { return (r.emailAddress || {}).address; }).join(", "),
+        subject: String(x.subject || "").slice(0, 120), body: body.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1500) });
+    });
+    if (!out.mails.length) out.notes.push(box + " から" + (to ? " " + to + " あて" : "") + (key ? "（" + key + "）" : "") + "に送ったメールは、30日の間に見つかりません");
+    return out;
   }
   // 下書き：req = { kind, sender, instruction, text } か { kind, sender, revise: { draft, request }, text }
   async function composeDraft(req) {
@@ -1547,6 +1593,7 @@
     classifyFlow: function (content, options) { return callApi(CLASSIFY_ENDPOINT, { mode: "flow", content: content, options: options }, 40000); } };
   window.__act.columnPage = columnPage;
   window.__act.doneCheck = doneCheck;
+  window.__act.mailReadAllow = function () { return getMailReadToken(true); };
 
   // コラムの確認（2026-12-10 代表の指定：押したらコラムが見られるように）
   // アップロード用\_差分_YYYYMMDD\public_html\column\ のページを読み、写真（images\）を埋め込んだ1枚の HTML にして返す
