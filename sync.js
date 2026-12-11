@@ -1361,6 +1361,46 @@
     } else lines.push("（Claude の確認はできませんでした。本物の確認だけです）");
     return { verdict: verdict, lines: lines, fix: (ai && ai.fix) || (f.hard[0] || "") };
   }
+  // 🔍 済んでる？（2026-12-10 代表の指定）：終わっていない仕事が、本当はもう済んでいないかを確かめる。
+  // 最終チェックの事実に、注文の商品ごとの発送・同じ注文あてに送ったメール（お礼・注文書など、ほかの道から送ったものも）を足して、verify の mode "already" で決める
+  // → { done, unsure, reasons: [..], left, lines: [..] }
+  function jstShort(iso) {
+    var d = new Date(iso); if (isNaN(d)) return "";
+    var j = new Date(d.getTime() + 9 * 3600000);
+    return (j.getUTCMonth() + 1) + "/" + j.getUTCDate() + " " + j.getUTCHours() + ":" + String(j.getUTCMinutes()).padStart(2, "0");
+  }
+  async function doneCheck(req) {
+    var facts = [];
+    try { facts = (await checkFacts(req)).facts; } catch (e) { facts.push("（本物を確かめられませんでした：" + e.message + "）"); }
+    if (req.orderNo) {
+      try {
+        var hit = await shopifyOrder(req.orderNo, true), o = hit && hit.order;
+        if (o) {
+          (o.items || []).forEach(function (i) {
+            var st = o.cancelledAt ? "キャンセル済み" : (i.unshipped === 0 ? "発送済み" : (i.unshipped > 0 ? "まだ発送前" : "発送の状態は商品ごとには不明"));
+            facts.push("Shopify の商品：" + i.title + (i.maker ? "（" + i.maker + "）" : "") + " … " + st);
+          });
+          if (o.tracking && o.tracking.length) facts.push("Shopify の追跡番号：" + o.tracking.map(function (t) { return (t.company || "") + " " + (t.number || ""); }).join("、"));
+        }
+      } catch (e) { facts.push("（Shopify の商品ごとの発送は読めませんでした：" + e.message + "）"); }
+      try {
+        var key = "ORDER" + req.orderNo;
+        var lists = await Promise.all([folderFiles(MAKER_MAIL_DONE), folderFiles(MAKER_MAIL_QUEUE), folderFiles(CUSTOMER_SENT)]);
+        var has = function (f) { return f.name.indexOf(key) !== -1 || f.name.indexOf(req.orderNo) !== -1; };
+        lists[0].filter(has).forEach(function (f) { facts.push((/^失敗_/.test(f.name) ? "⚠️ 送れなかったメール：" : "送信済みのメール（lilocle@ から）：") + f.name + "（" + jstShort(f.createdDateTime) + "）"); });
+        lists[1].filter(has).forEach(function (f) { facts.push("送信を待っているメール：" + f.name + "（" + jstShort(f.createdDateTime) + "）"); });
+        lists[2].filter(has).forEach(function (f) { facts.push("お客様に送ったメール：" + f.name + "（" + jstShort(f.createdDateTime) + "）"); });
+      } catch (e) { facts.push("（送ったメールは読めませんでした：" + e.message + "）"); }
+    }
+    (req.related || []).forEach(function (t) { facts.push(t); });
+    var ai = await callApi(VERIFY_ENDPOINT, Object.assign({}, req, { mode: "already", facts: facts.slice(0, 30) }), 60000);
+    if (!ai) throw new Error("Claude に確かめてもらえませんでした");
+    var reasons = ai.reasons || [];
+    var lines = reasons.map(function (t) { return "💬 " + t; });
+    if (ai.left) lines.push("👉 " + ai.left);
+    lines.push("―― 確かめた事実 ――");
+    return { done: !!ai.done && !ai.unsure, unsure: !!ai.unsure, reasons: reasons, left: ai.left || "", lines: lines.concat(facts) };
+  }
   // 下書き：req = { kind, sender, instruction, text } か { kind, sender, revise: { draft, request }, text }
   async function composeDraft(req) {
     var out = await callApi(DRAFT_ENDPOINT, req, 90000);
@@ -1506,6 +1546,7 @@
     // 仕事の種類を AI が候補から1つ選ぶ（classify の mode: "flow"）
     classifyFlow: function (content, options) { return callApi(CLASSIFY_ENDPOINT, { mode: "flow", content: content, options: options }, 40000); } };
   window.__act.columnPage = columnPage;
+  window.__act.doneCheck = doneCheck;
 
   // コラムの確認（2026-12-10 代表の指定：押したらコラムが見られるように）
   // アップロード用\_差分_YYYYMMDD\public_html\column\ のページを読み、写真（images\）を埋め込んだ1枚の HTML にして返す

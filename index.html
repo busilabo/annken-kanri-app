@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 公開のときに、公開の仕組み（.github/workflows/publish-annken-kanri-app.yml）がこの版の番号に書き換える。手元では dev のまま -->
-<meta name="app-version" content="2a774c9">
+<meta name="app-version" content="f1e4b3b">
 <title>ビジラボ 仕事管理</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
@@ -1958,6 +1958,11 @@
   .d-toast { position: fixed; left: 50%; top: calc(16px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); z-index: 9999; background: var(--text); color: var(--surface); padding: 10px 20px; border-radius: 16px; font-weight: 700; font-size: 15px; text-align: center; box-shadow: 0 6px 24px rgba(0, 0, 0, .2); }
   .d-toast small { display: block; font-weight: 400; font-size: 12.5px; opacity: .85; }
   .tile-undo-toast .pass-btn { margin-top: 6px; }
+  .done-check-toast { max-width: min(560px, 92vw); text-align: left; }
+  .done-check-toast ul { margin: 6px 0 0; padding-left: 18px; font-weight: 400; font-size: 13.5px; line-height: 1.5; }
+  .done-check-left { margin-top: 6px; font-size: 14px; }
+  .done-check-btns { display: flex; gap: 8px; justify-content: flex-end; }
+  .tile-check-btn[disabled] { opacity: .6; cursor: wait; }
   /* LILOCLE のお問い合わせ以外をまとめた1枚（2026-12-04） */
   .lilo-group-box > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
   .lilo-group-box > summary::-webkit-details-marker { display: none; }
@@ -2021,7 +2026,7 @@
   .tile.dragging { opacity: .45; }
   .band.drop-over { outline: 3px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
 </style>
-<script src="rules.js?v=2a774c9"></script>
+<script src="rules.js?v=f1e4b3b"></script>
 </head>
 <body>
 
@@ -8586,6 +8591,9 @@
         var k = jumpKeyOf(x.card), d = cardDue(x.card), o = ownerOf(x.card);
         return '<li><button type="button" class="link-inline" data-jump-key="' + k + '">' + esc(cardTitle(x.card)) + '</button>' +
           '<span class="lilo-group-meta">' + (d ? esc(String(d).slice(5, 10).replace('-', '/').replace(/^0/, '')) : '期限なし') + (o !== UNASSIGNED ? '・' + esc(o) + 'さん' : '') + '</span>' +
+          (x.card.getAttribute('data-kind') === 'task' ? (doneChecking[x.card.getAttribute('data-item-id') || '']
+            ? '<button type="button" class="pass-btn tile-check-btn" disabled>🔍 確かめています…</button>'
+            : '<button type="button" class="pass-btn tile-check-btn" data-tile-check="' + k + '" title="もう終わっていないか確かめます。済んでいれば完了にします">🔍 済んでる？</button>') : '') +
           '<button type="button" class="pass-btn tile-done-btn" data-tile-done="' + k + '" title="開かずに、この仕事を完了にします">✅ 完了</button></li>';
       }).join('') + '</ul></details>' +
       '<div class="tile-foot"><span class="tile-badges">' + (it.urgent ? '<span class="row-badge" data-tone="crit">🔥 急ぎ</span>' : '') + '</span>' +
@@ -8636,6 +8644,10 @@
         '<button type="button" class="pass-btn" data-spam-drop="' + key + '">不要</button></span>' : '') +
       (it.spamMove ? '<button type="button" class="link-inline tile-spam-move" data-spam-move="' + key + '" title="営業・迷惑メールなら、迷惑メール振分け分に移します">📭 迷惑メールへ</button>' : '') +
       // 開かずに完了にする（2026-12-04 代表の指定：トップ画面からいきなり完了に）。迷惑メールの判断待ちは「不要」で片付けるので出さない
+      // 🔍 済んでる？（2026-12-10 代表の指定）：仕事（タスク）だけ。確かめている間は押せない
+      (!it.spam && !isDone(it.card) && it.card.getAttribute('data-kind') === 'task' ? (doneChecking[it.card.getAttribute('data-item-id') || '']
+        ? '<button type="button" class="pass-btn tile-check-btn" disabled>🔍 確かめています…</button>'
+        : '<button type="button" class="pass-btn tile-check-btn" data-tile-check="' + key + '" title="もう終わっていないか、Shopify・送ったメールなどを見て確かめます。済んでいれば完了にします">🔍 済んでる？</button>') : '') +
       (!it.spam && !isDone(it.card) ? '<button type="button" class="pass-btn tile-done-btn" data-tile-done="' + key + '" title="開かずに、この仕事を完了にします">✅ 完了</button>' : '') +
       (it.avatar !== false ? avatarHtml(owner, { off: it.ownerOff }) : '') +
       '</div></div>';
@@ -9380,6 +9392,91 @@
     applyAll();
   }
 
+  // 🔍 済んでる？（2026-12-10 代表の指定：開く前の札から「この仕事、もう終わっていなかったかな？」を確かめる）
+  // アプリが本物（Shopify の注文・送ったメール・共有エクセル・同じ注文のほかの仕事）を見て、Claude が仕事の中身・履歴と比べて決める。
+  // 済んでいたら残りの手順を［不要］にして完了（6秒は戻せる）。済んでいなければ状態は変えず、理由と次にやることを出す。どちらも履歴に残す
+  var DONE_CHECK = '🔍 済んでいるか確かめた';
+  var doneChecking = {};
+  function doneCheckFromTile(card) {
+    if (!card || isDone(card) || !window.__act || !window.__act.doneCheck) return;
+    var key = jumpKeyOf(card), no = card.getAttribute('data-item-id') || '';
+    if (doneChecking[no]) return;
+    var c = parseTaskContent(card);
+    var orderNo = orderNoOf(card, c) || '';
+    var related = [];
+    if (orderNo) liveCards('task').forEach(function (x) {
+      if (x === card) return;
+      var xc = parseTaskContent(x);
+      if (orderNoOf(x, xc) === orderNo) related.push('同じ注文のほかの仕事：L-' + (x.getAttribute('data-item-id') || '') + '「' + xc.title + '」は ' + (statusOf(x) || '未着手'));
+    });
+    var req = {
+      taskNo: no, orderNo: orderNo, cancelRecorded: false, cancelAt: 0,
+      title: c.title, business: businessOf(card), category: roleVal(card, 'category'), flow: c.flow && FLOWS[c.flow] ? FLOWS[c.flow].label : '',
+      content: textOf(card.querySelector('[data-role="content"]')), related: related.slice(0, 10),
+      history: historyEntries(card).slice(0, 40).map(function (h) { return h.time + ' ' + h.action + ' → ' + h.status + (h.memo ? '：' + h.memo : ''); })
+    };
+    doneChecking[no] = true;
+    applyAll();
+    var p = window.__act.doneCheck(req);
+    p.then(function (r) {
+      delete doneChecking[no];
+      if (!document.body.contains(card)) card = liveCards('task').filter(function (x) { return x.getAttribute('data-item-id') === no; })[0];
+      if (!card) return;
+      if (isDone(card)) { applyAll(); return; }
+      if (r.done) {
+        var before = statusOf(card) || '未着手';
+        var memo = 'もう済んでいた：' + (r.reasons[0] || '');
+        var marks = [];
+        parseTaskContent(card).steps.forEach(function (s) { if (!s.decided) marks.push({ line: s.line, mark: STEP_UNNEEDED, memo: memo }); });
+        if (marks.length) setStepMarks(card, marks);
+        setTaskStatus(card, '完了');
+        addHistoryEntry(card, 'task', DONE_CHECK + '：もう済んでいた', '完了', null, r.lines.join('\n'));
+        applyAll();
+        doneCheckToast(card, '✅ もう済んでいました。完了にしました', r, before);
+      } else {
+        addHistoryEntry(card, 'task', DONE_CHECK + '：' + (r.unsure ? '分からない' : 'まだ'), statusOf(card) || '未着手', null, r.lines.join('\n'));
+        var stEl = card.querySelector('[data-role="status"]');
+        if (stEl) stEl.dispatchEvent(userEvent('change'));
+        applyAll();
+        doneCheckToast(card, r.unsure ? '❔ 済んでいるか分かりませんでした' : '⚠️ まだ済んでいません', r, null);
+      }
+    }, function (e) {
+      delete doneChecking[no];
+      applyAll();
+      doneCheckToast(card, '確かめられませんでした', { reasons: [String(e && e.message || e)], left: '' }, null);
+    });
+  }
+  function doneCheckToast(card, head, r, before) {
+    var key = jumpKeyOf(card);
+    var old = document.querySelector('.done-check-toast'); if (old) old.remove();
+    var box = document.createElement('div');
+    box.className = 'd-toast tile-undo-toast done-check-toast';
+    box.innerHTML = '<b>' + esc(head) + '</b><small>' + esc(cardTitle(card)).slice(0, 50) + '</small>' +
+      (r.reasons && r.reasons.length ? '<ul>' + r.reasons.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '') +
+      (r.left ? '<div class="done-check-left">👉 ' + esc(r.left) + '</div>' : '') +
+      '<div class="done-check-btns">' + (before ? '<button type="button" class="pass-btn" data-done-check-undo="' + key + '">↩ 戻す</button>' : '<button type="button" class="pass-btn" data-jump-key="' + key + '">仕事を開く</button>') +
+      '<button type="button" class="pass-btn" data-done-check-close>閉じる</button></div>';
+    document.body.appendChild(box);
+    if (before) {
+      var timer = setTimeout(function () {
+        delete tileDonePending[key];
+        if (box.isConnected) box.querySelector('[data-done-check-undo]').remove();
+        if (!isDone(card)) return;
+        if (window.__manualOps && window.__manualOps.onComplete) window.__manualOps.onComplete(card);
+      }, 6000);
+      tileDonePending[key] = { before: before, timer: timer, box: box };
+    }
+  }
+  function undoDoneCheck(btn) {
+    var key = btn.getAttribute('data-done-check-undo');
+    var p = tileDonePending[key], card = jumpRegistry[key];
+    if (!p || !card) return;
+    clearTimeout(p.timer); p.box.remove(); delete tileDonePending[key];
+    setTaskStatus(card, p.before);
+    addHistoryEntry(card, 'task', '未完了に戻す', p.before, null, '「🔍 済んでる？」で完了にしたのを戻した（手順の［不要］は仕事を開いて戻せます）');
+    applyAll();
+  }
+
   function celebrateDone(card) {
     try {
       if (!dealState || !dealState.loaded) return;
@@ -9678,6 +9775,12 @@
     if (tileDone) { doneFromTile(jumpRegistry[tileDone.getAttribute('data-tile-done')]); return; }
     var tileUndo = e.target.closest('[data-tile-undo]');
     if (tileUndo) { undoTileDone(tileUndo); return; }
+    var tileCheck = e.target.closest('[data-tile-check]');
+    if (tileCheck) { doneCheckFromTile(jumpRegistry[tileCheck.getAttribute('data-tile-check')]); return; }
+    var dcUndo = e.target.closest('[data-done-check-undo]');
+    if (dcUndo) { undoDoneCheck(dcUndo); return; }
+    var dcClose = e.target.closest('[data-done-check-close]');
+    if (dcClose) { var dcBox = dcClose.closest('.done-check-toast'); if (dcBox) dcBox.remove(); return; }
     var pickBtn = e.target.closest('[data-pick-key]');
     if (pickBtn) { togglePicker(pickBtn); return; }
     var passBtn = e.target.closest('[data-pass-key]');
@@ -10080,8 +10183,8 @@
 })();
 </script>
 <script src="vendor/msal-browser.min.js"></script>
-<script src="sync.js?v=2a774c9"></script>
-<script src="chat.js?v=2a774c9"></script>
+<script src="sync.js?v=f1e4b3b"></script>
+<script src="chat.js?v=f1e4b3b"></script>
 <script>
 // 新しい版が出たら知らせて切り替える（2026-11-17 代表の指摘：ブラウザが古い版を覚えていて、更新しても前の画面のままだった）。
 // 公開のたびに version.txt に版の番号が入る。5分ごとと、画面に戻ってきたときに見比べ、違えば上に帯を出す。押すと読み直す（入力中の内容を消さないよう、勝手には読み直さない）
