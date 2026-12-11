@@ -1794,6 +1794,8 @@
         catch (e) { log("deal create failed (" + o.order + "): " + e.message); }
         continue;
       }
+      // 人が完了・取り消しにした案件は、Shopify の注文がまだ開いていても開き直さない（2026-12-11 案件の札の「✅ 完了」）
+      if (d.Stage === "完了" || d.Stage === "取り消し") continue;
       var diff = {};
       if (d.Stage !== want.Stage) diff.Stage = want.Stage;
       if ((d.NextAction || "") !== want.NextAction && !d.Owner) diff.NextAction = want.NextAction;   // 人が書いた次にやること（担当あり）は残す

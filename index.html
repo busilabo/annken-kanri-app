@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 公開のときに、公開の仕組み（.github/workflows/publish-annken-kanri-app.yml）がこの版の番号に書き換える。手元では dev のまま -->
-<meta name="app-version" content="d1c537b">
+<meta name="app-version" content="95cddd7">
 <title>ビジラボ 仕事管理</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
@@ -2029,7 +2029,7 @@
   .tile.dragging { opacity: .45; }
   .band.drop-over { outline: 3px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
 </style>
-<script src="rules.js?v=d1c537b"></script>
+<script src="rules.js?v=95cddd7"></script>
 </head>
 <body>
 
@@ -8619,6 +8619,8 @@
       (d.NextDue ? '<span class="row-badge" data-tone="neutral">🏁 ' + esc(dueText(d)) + '</span>' : '') +
       (it.nobody ? '<span class="row-badge" data-tone="warn">🙋 走者募集 ' + it.nobody + '</span>' : '') +
       (it.away && it.away.length ? '<span class="row-badge" data-tone="warn">' + esc(it.away.filter(function (n, i, a) { return a.indexOf(n) === i; }).join('・')) + 'さんお休み</span>' : '') + '</span>' +
+      // 案件ごと完了（2026-12-11 代表の指定）：中のまだ終わっていない仕事もまとめて完了。少しのあいだ戻せる
+      '<button type="button" class="pass-btn tile-done-btn" data-deal-done="' + esc(d.id) + '" title="この案件と、中のまだ終わっていない仕事（' + pr.open.length + '件）をまとめて完了にします">✅ 完了</button>' +
       '<span class="d-avs">' + it.owners.slice(0, 4).map(function (o) { return avatarHtml(o); }).join('') + '</span></div></div>';
   }
   function tileHtml(it) {
@@ -9399,6 +9401,50 @@
   // アプリが本物（Shopify の注文・送ったメール・共有エクセル・同じ注文のほかの仕事）を見て、Claude が仕事の中身・履歴と比べて決める。
   // 済んでいたら残りの手順を［不要］にして完了（6秒は戻せる）。済んでいなければ状態は変えず、理由と次にやることを出す。どちらも履歴に残す
   var DONE_CHECK = '🔍 済んでいるか確かめた';
+
+  // 案件の札の「✅ 完了」（2026-12-11 代表の指定：まとまった案件も、開かずに完了に）
+  // 案件を「完了」にし、中のまだ終わっていない仕事もまとめて完了。10秒は「↩ 戻す」で、案件の段階と仕事の状態を元に戻せる
+  var dealDonePending = {};
+  function doneDealFromTile(id) {
+    var d = dealState.deals.filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!d || !window.__db) return;
+    var pr = dealProgress(d);
+    var who = currentUser ? currentUser + 'さんが' : '';
+    var before = { stage: d.Stage || '', closedAt: d.ClosedAt || null, tasks: pr.open.map(function (c) { return { card: c, st: statusOf(c) || '未着手' }; }) };
+    before.tasks.forEach(function (t) {
+      setTaskStatus(t.card, '完了');
+      addHistoryEntry(t.card, 'task', '完了にする', '完了', null, who + '案件「' + dealName(d) + '」ごと完了');
+    });
+    window.__db.updateDeal(d.id, { Stage: '完了', ClosedAt: new Date().toISOString() }).catch(function (err) { alert('案件を完了にできませんでした：' + (err && err.message || err)); });
+    applyAll();
+    var old = document.querySelector('.tile-undo-toast'); if (old) old.remove();
+    var box = document.createElement('div');
+    box.className = 'd-toast tile-undo-toast';
+    box.innerHTML = '✅ 案件を完了にしました<small>' + esc(dealName(d)).slice(0, 40) + (before.tasks.length ? '（中の仕事 ' + before.tasks.length + ' 件も完了）' : '') + '</small>' +
+      '<button type="button" class="pass-btn" data-deal-undo="' + esc(d.id) + '">↩ 戻す</button>';
+    document.body.appendChild(box);
+    var timer = setTimeout(function () {
+      delete dealDonePending[d.id];
+      box.remove();
+      before.tasks.forEach(function (t) {
+        if (!isDone(t.card)) return;
+        if (window.__manualOps && window.__manualOps.onComplete) window.__manualOps.onComplete(t.card);
+        finalCheckSoon(t.card);
+      });
+    }, 10000);
+    dealDonePending[d.id] = { before: before, timer: timer, box: box };
+  }
+  function undoDealDone(id) {
+    var p = dealDonePending[id];
+    if (!p) return;
+    clearTimeout(p.timer); p.box.remove(); delete dealDonePending[id];
+    p.before.tasks.forEach(function (t) {
+      setTaskStatus(t.card, t.st);
+      addHistoryEntry(t.card, 'task', '未完了に戻す', t.st, null, '案件の「完了」を戻した');
+    });
+    window.__db.updateDeal(id, { Stage: p.before.stage, ClosedAt: p.before.closedAt }).catch(function (err) { alert('案件を元に戻せませんでした：' + (err && err.message || err)); });
+    applyAll();
+  }
   var doneChecking = {};
   function doneCheckFromTile(card) {
     if (!card || isDone(card) || !window.__act || !window.__act.doneCheck) return;
@@ -9779,6 +9825,10 @@
     if (tileDone) { doneFromTile(jumpRegistry[tileDone.getAttribute('data-tile-done')]); return; }
     var tileUndo = e.target.closest('[data-tile-undo]');
     if (tileUndo) { undoTileDone(tileUndo); return; }
+    var dealDone = e.target.closest('[data-deal-done]');
+    if (dealDone) { doneDealFromTile(dealDone.getAttribute('data-deal-done')); return; }
+    var dealUndo = e.target.closest('[data-deal-undo]');
+    if (dealUndo) { undoDealDone(dealUndo.getAttribute('data-deal-undo')); return; }
     var tileCheck = e.target.closest('[data-tile-check]');
     if (tileCheck) { doneCheckFromTile(jumpRegistry[tileCheck.getAttribute('data-tile-check')]); return; }
     var dcUndo = e.target.closest('[data-done-check-undo]');
@@ -10196,8 +10246,8 @@
 })();
 </script>
 <script src="vendor/msal-browser.min.js"></script>
-<script src="sync.js?v=d1c537b"></script>
-<script src="chat.js?v=d1c537b"></script>
+<script src="sync.js?v=95cddd7"></script>
+<script src="chat.js?v=95cddd7"></script>
 <script>
 // 新しい版が出たら知らせて切り替える（2026-11-17 代表の指摘：ブラウザが古い版を覚えていて、更新しても前の画面のままだった）。
 // 公開のたびに version.txt に版の番号が入る。5分ごとと、画面に戻ってきたときに見比べ、違えば上に帯を出す。押すと読み直す（入力中の内容を消さないよう、勝手には読み直さない）
