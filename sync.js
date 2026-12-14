@@ -1166,6 +1166,13 @@
         addNote(c, "自動で完了", "メーカー紹介はマーケティングの様子で見なくなったので、完了にしました（2026-12-07 代表の指定）");
         return;
       }
+      // 毎週の仕事で作るようになった発信（2026-12-14 代表の指定）の仕事は、その理由で片付ける
+      var cov = /^mkt:(sns:[^:]+|[^:]+):/.exec(k);
+      if (cov && window.__app.mktWeeklyCovered && window.__app.mktWeeklyCovered[cov[1]]) {
+        window.__app.setTaskStatus(c, "完了");
+        addNote(c, "自動で完了", "この発信は「毎週の仕事」で毎週作るので、見張りの仕事は完了にしました（2026-12-14 代表の指定）");
+        return;
+      }
       var isDraft = /^mkt:column-draft:/.test(k);
       if (isDraft ? !st.drafts : !trusted) return;
       window.__app.setTaskStatus(c, "完了");
