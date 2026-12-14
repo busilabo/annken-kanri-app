@@ -58,7 +58,7 @@
   var userSel = root.querySelector("[data-chat-user]");
 
   function fillUsers() {
-    var staff = (window.__app && window.__app.staff) || ["坂中", "植野", "上田", "石﨑", "川合"];
+    var staff = (window.__app && window.__app.staff) || ["坂中", "植野", "上田", "川合"];
     userSel.innerHTML = '<option value="">（選んでください）</option>' + staff.filter(function (n) { return n !== "未定"; }).map(function (n) {
       return '<option value="' + esc(n) + '"' + (n === userName() ? " selected" : "") + ">" + esc(n) + "</option>";
     }).join("");
