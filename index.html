@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 公開のときに、公開の仕組み（.github/workflows/publish-annken-kanri-app.yml）がこの版の番号に書き換える。手元では dev のまま -->
-<meta name="app-version" content="4f158b0">
+<meta name="app-version" content="935ac33">
 <title>ビジラボ 仕事管理</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
@@ -2029,7 +2029,7 @@
   .tile.dragging { opacity: .45; }
   .band.drop-over { outline: 3px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
 </style>
-<script src="rules.js?v=4f158b0"></script>
+<script src="rules.js?v=935ac33"></script>
 </head>
 <body>
 
@@ -2091,7 +2091,7 @@
     <!-- 代表の予定。今日の報告はページのいちばん下（2026-10-18 代表の指定） -->
     <div class="top-info">
       <section class="info-block" aria-label="代表の予定">
-        <div class="info-head"><b>代表（坂中）の予定</b><span>今日から2週間分。私用の予定は「予定あり」と出ます。下の顔マークはその日に出勤するスタッフ</span></div>
+        <div class="info-head"><b>代表（坂中）の予定</b><span>今日から2週間分。私用・会食の予定は「予定あり」と出ます。下の顔マークはその日に出勤するスタッフ</span></div>
         <div data-rep-schedule></div>
       </section>
     </div>
@@ -10239,8 +10239,8 @@
 })();
 </script>
 <script src="vendor/msal-browser.min.js"></script>
-<script src="sync.js?v=4f158b0"></script>
-<script src="chat.js?v=4f158b0"></script>
+<script src="sync.js?v=935ac33"></script>
+<script src="chat.js?v=935ac33"></script>
 <script>
 // 新しい版が出たら知らせて切り替える（2026-11-17 代表の指摘：ブラウザが古い版を覚えていて、更新しても前の画面のままだった）。
 // 公開のたびに version.txt に版の番号が入る。5分ごとと、画面に戻ってきたときに見比べ、違えば上に帯を出す。押すと読み直す（入力中の内容を消さないよう、勝手には読み直さない）
