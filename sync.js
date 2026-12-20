@@ -2319,12 +2319,18 @@
   async function loadReports() {
     if (!activityListId || !window.__app || !window.__app.setReports) return;
     try {
-      var filter = "fields/Channel eq '" + REPORT_CHANNEL + "'";
-      var res = await graph("/sites/" + siteId + "/lists/" + activityListId + "/items?$expand=fields&$top=200&$filter=" + encodeURIComponent(filter), {
-        headers: { "Prefer": "HonorNonIndexedQueriesWarningMayFailRandomly" }
-      });
+      // 2026-12-20：前は先頭の200件だけ（古い順）を読んでいて、定時報告が600件を超えると最新が読めず、11/5 の AI ニュース（5本）が出たままだった。
+      // ここ14日分だけに絞り、次のページも全部読む
+      var since = new Date(Date.now() - 14 * 86400000).toISOString();
+      var filter = "fields/Channel eq '" + REPORT_CHANNEL + "' and fields/OccurredAt ge '" + since + "'";
+      var items = [], url = "/sites/" + siteId + "/lists/" + activityListId + "/items?$expand=fields&$top=200&$filter=" + encodeURIComponent(filter);
+      for (var page = 0; url && page < 20; page++) {
+        var res = await graph(url, { headers: { "Prefer": "HonorNonIndexedQueriesWarningMayFailRandomly" } });
+        items = items.concat(res.value || []);
+        url = res["@odata.nextLink"] ? res["@odata.nextLink"].replace("https://graph.microsoft.com/v1.0", "") : null;
+      }
       var latest = {};
-      (res.value || []).forEach(function (item) {
+      items.forEach(function (item) {
         var f = item.fields || {};
         var routine = String(f.SourceId || "").split(":")[1] || f.Subject || "";
         var at = f.OccurredAt || item.createdDateTime || "";
