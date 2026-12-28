@@ -2757,11 +2757,44 @@
 
   function cardHasFocus(card) { return card.contains(document.activeElement); }
 
+  // ---- リストの読み方（2026-12-28 代表の指定）----
+  // 前は、開いたときも5秒ごとの読み直しも「$top=500」の1回だけで全部を読んでいた。仕事が500件を超え、501件目から先（新しい仕事）が
+  // 画面に出なくなった（12/28：台帳係が作った #553・#554 などが出なかった）。いまは
+  //  ・続き（nextLink）まで読む（graphItems）
+  //  ・開いたとき、仕事は「終わっていないもの」と「最近（KEEP_DONE_DAYS 日）に動いたもの（削除も含む）」だけを読む
+  //  ・5秒ごとは「前に読んだあとで変わった行」だけを読む（fields/Modified。時計のずれと保存の遅れのため2分重ねる）
+  //  ・SharePoint から行ごと消された分は、SWEEP_MS ごとに番号だけを読んで画面から外す
+  var KEEP_DONE_DAYS = 60, POLL_OVERLAP_MS = 120000, SWEEP_MS = 300000;
+  var lastPollAt = {}, lastSweepAt = 0;
+  var FILTER_HEADERS = { headers: { "Prefer": "HonorNonIndexedQueriesWarningMayFailRandomly" } };
+  async function graphItems(listId, query, select) {
+    var out = [], url = "/sites/" + siteId + "/lists/" + listId + "/items?" + (select || "expand=fields") + "&$top=500" + (query || "");
+    while (url) {
+      var res = await graph(url, query ? FILTER_HEADERS : undefined);
+      out = out.concat((res && res.value) || []);
+      url = res && res["@odata.nextLink"] ? res["@odata.nextLink"].replace("https://graph.microsoft.com/v1.0", "") : "";
+    }
+    return out;
+  }
+  function filterQuery(f) { return "&$filter=" + encodeURIComponent(f); }
+  async function loadKindItems(kind) {
+    if (kind !== "task") return graphItems(listIds[kind]);
+    var since = new Date(Date.now() - KEEP_DONE_DAYS * 86400000).toISOString();
+    var open = await graphItems(listIds.task, filterQuery("fields/Status ne '完了'"));
+    var recent = await graphItems(listIds.task, filterQuery("fields/Modified ge '" + since + "'"));
+    var seen = {}, out = [];
+    open.forEach(function (it) { if (it.fields && it.fields.Deleted) return; seen[it.id] = true; out.push(it); });
+    recent.forEach(function (it) { if (seen[it.id]) return; seen[it.id] = true; out.push(it); });
+    return out.sort(function (a, b) { return (+a.id) - (+b.id); });
+  }
+
   async function loadAll() {
+    lastSweepAt = Date.now();
     applying = true;
     for (var kind in LIST_NAMES) {
       if (!listIds[kind]) continue;
-      var res = await graph("/sites/" + siteId + "/lists/" + listIds[kind] + "/items?expand=fields&$top=500");
+      lastPollAt[kind] = new Date(Date.now() - POLL_OVERLAP_MS).toISOString();
+      var res = { value: await loadKindItems(kind) };
       var mainList = document.querySelector('[data-list="' + kind + '"]');
       var trashList = document.querySelector('[data-list="' + kind + 'Deleted"]');
       if (mainList) mainList.innerHTML = "";
@@ -2787,10 +2820,10 @@
       for (var kind in LIST_NAMES) {
         if (!listIds[kind]) continue;
         var fetchedAt = Date.now();
-        var res = await graph("/sites/" + siteId + "/lists/" + listIds[kind] + "/items?expand=fields&$top=500");
-        var seenIds = {};
+        var since = lastPollAt[kind] || new Date(fetchedAt - SWEEP_MS).toISOString();
+        var res = { value: await graphItems(listIds[kind], filterQuery("fields/Modified ge '" + since + "'")) };
+        lastPollAt[kind] = new Date(fetchedAt - POLL_OVERLAP_MS).toISOString();
         res.value.forEach(function (item) {
-          seenIds[item.id] = true;
           // 行の番号は表ごとに 1 から振られるので、表の種類（kind）も合わせて探す（2026-10-19 番号が重なって別の表の中身が入る不具合を直した）
           var existing = document.querySelector('.card[data-kind="' + kind + '"][data-item-id="' + item.id + '"]');
           if (existing) {
@@ -2812,10 +2845,19 @@
             }
           }
         });
-        document.querySelectorAll('.card[data-kind="' + kind + '"]').forEach(function (c) {
-          var id = c.getAttribute("data-item-id");
-          if (id && !seenIds[id] && !cardHasFocus(c)) c.remove();
-        });
+      }
+      // 行ごと消された分（アプリの削除は「削除」の印なので、ふつうは起きない）を、ときどき番号だけ読んで外す
+      if (Date.now() - lastSweepAt > SWEEP_MS) {
+        lastSweepAt = Date.now();
+        for (var k2 in LIST_NAMES) {
+          if (!listIds[k2]) continue;
+          var ids = {};
+          (await graphItems(listIds[k2], "", "$select=id")).forEach(function (it) { ids[it.id] = true; });
+          document.querySelectorAll('.card[data-kind="' + k2 + '"]').forEach(function (c) {
+            var id = c.getAttribute("data-item-id");
+            if (id && !ids[id] && !cardHasFocus(c)) c.remove();
+          });
+        }
       }
       applying = false;
       window.__app.applyAll();
@@ -3243,7 +3285,7 @@
   async function loadManuals() {
     if (!manualListId) return;
     try {
-      var res = await graph("/sites/" + siteId + "/lists/" + manualListId + "/items?expand=fields&$top=500");
+      var res = { value: await graphItems(manualListId) };
       window.__manuals = (res.value || []).filter(function (it) { return it.fields && !it.fields.Deleted; }).map(function (it) {
         var f = it.fields;
         return { id: it.id, title: f.Title || "", business: f.Business || "", category: f.Category || "", body: f.Body || "", state: f.State || "下書き", suggestion: f.Suggestion || "", sourceTask: f.SourceTask || "", webUrl: it.webUrl || "" };
